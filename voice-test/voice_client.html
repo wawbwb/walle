@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Voice Chat Client</title>
+<style>
+  body { font-family: Arial, sans-serif; margin: 20px; }
+  #log { white-space: pre-wrap; background: #f0f0f0; height: 150px; overflow-y: scroll; padding: 10px; border: 1px solid #ccc; }
+</style>
+</head>
+<body>
+
+<h2>Voice Chat Client</h2>
+<button id="startBtn">Start Audio & Connect</button>
+<div>Status: <span id="status">Not connected</span></div>
+<div id="log"></div>
+
+<script>
+  const startBtn = document.getElementById('startBtn');
+  const statusSpan = document.getElementById('status');
+  const logDiv = document.getElementById('log');
+
+  let audioCtx;
+  let ws;
+  let audioWorkletNode;
+  let scriptNode;
+  let pcmQueue = [];
+  const SAMPLE_RATE = 16000;
+  const CHANNELS = 1;
+  let audioBufferQueue = [];
+  let hasPlayedTone = false;
+  let isPlayingTone = false;
+  let useAudioWorklet = false;
+  let audioProcessorUrl = null;
+
+  function log(msg) {
+    logDiv.textContent += msg + '\n';
+    logDiv.scrollTop = logDiv.scrollHeight;
+    console.log(msg);
+  }
+
+  // AudioWorklet processor code as data URL
+  const workletCode = `
+    class PCMProcessor extends AudioWorkletProcessor {
+      constructor() {
+        super();
+        this.pcmQueue = [];
+        this.port.onmessage = (event) => {
+          if (event.data.type === 'pcm') {
+            const newData = new Int16Array(event.data.buffer);
+            for (let i = 0; i < newData.length; i++) {
+              this.pcmQueue.push(newData[i]);
+            }
+          }
+        };
+      }
+
+      process(inputs, outputs) {
+        const output = outputs[0];
+        const channel = output[0];
+        const len = channel.length;
+        
+        if (this.pcmQueue.length < len) {
+          for (let i = 0; i < len; i++) {
+            channel[i] = i < this.pcmQueue.length ? this.pcmQueue[i] / 32768 : 0;
+          }
+          this.pcmQueue.splice(0, len);
+        } else {
+          for (let i = 0; i < len; i++) {
+            channel[i] = this.pcmQueue[i] / 32768;
+          }
+          this.pcmQueue.splice(0, len);
+        }
+        
+        return true;
+      }
+    }
+    registerProcessor('pcm-processor', PCMProcessor);
+  `;
+
+  // Create a secure URL for the worklet
+  function createWorkletUrl() {
+    try {
+      if (audioProcessorUrl) {
+        URL.revokeObjectURL(audioProcessorUrl);
+      }
+      
+      const blob = new Blob([workletCode], {type: 'application/javascript'});
+      audioProcessorUrl = URL.createObjectURL(blob);
+      return audioProcessorUrl;
+    } catch (e) {
+      log('Error creating worklet URL: ' + e);
+      return null;
+    }
+  }
+
+  function setupScriptProcessor() {
+    log("Using ScriptProcessorNode as fallback");
+    if (scriptNode) {
+      scriptNode.disconnect();
+    }
+    scriptNode = audioCtx.createScriptProcessor(2048, 0, CHANNELS);
+    
+    scriptNode.onaudioprocess = (e) => {
+      const output = e.outputBuffer.getChannelData(0);
+      const len = output.length;
+      
+      if (pcmQueue.length < len) {
+        for (let i = 0; i < len; i++) {
+          output[i] = i < pcmQueue.length ? pcmQueue[i] / 32768 : 0;
+        }
+        pcmQueue.splice(0, len);
+      } else {
+        for (let i = 0; i < len; i++) {
+          output[i] = pcmQueue[i] / 32768;
+        }
+        pcmQueue.splice(0, len);
+      }
+    };
+    
+    scriptNode.connect(audioCtx.destination);
+    useAudioWorklet = false;
+  }
+
+  function enqueuePCMChunk(arrayBuffer) {
+    const int16Array = new Int16Array(arrayBuffer);
+    for (let i = 0; i < int16Array.length; i++) {
+      pcmQueue.push(int16Array[i]);
+    }
+  }
+
+  async function playWavBuffer(arrayBuffer) {
+    try {
+      const decoded = await audioCtx.decodeAudioData(arrayBuffer);
+      return new Promise((resolve) => {
+        const source = audioCtx.createBufferSource();
+        source.buffer = decoded;
+        source.connect(audioCtx.destination);
+        source.start();
+        source.onended = () => {
+          resolve();
+        };
+      });
+    } catch (e) {
+      log('Error decoding connection tone: ' + e);
+    }
+  }
+
+  function processAudioChunk(chunk) {
+    if (isPlayingTone) {
+      audioBufferQueue.push(chunk);
+    } else {
+      if (useAudioWorklet && audioWorkletNode) {
+        audioWorkletNode.port.postMessage({
+          type: 'pcm',
+          buffer: chunk
+        }, [chunk]);
+      } else {
+        enqueuePCMChunk(chunk);
+      }
+    }
+  }
+
+  async function setupAudioWorklet() {
+    try {
+      if (!audioCtx.audioWorklet) {
+        throw new Error("AudioWorklet not supported");
+      }
+      
+      const workletUrl = createWorkletUrl();
+      if (!workletUrl) {
+        throw new Error("Could not create worklet URL");
+      }
+      
+      await audioCtx.audioWorklet.addModule(workletUrl);
+      
+      audioWorkletNode = new AudioWorkletNode(audioCtx, 'pcm-processor');
+      audioWorkletNode.connect(audioCtx.destination);
+      log('AudioWorklet setup complete');
+      useAudioWorklet = true;
+    } catch (e) {
+      log('AudioWorklet setup failed: ' + e.message);
+      log('Falling back to ScriptProcessorNode');
+      setupScriptProcessor();
+    }
+  }
+
+  startBtn.onclick = async () => {
+    if (!audioCtx) {
+      try {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)({ 
+          sampleRate: SAMPLE_RATE,
+          latencyHint: 'interactive'
+        });
+      } catch (e) {
+        log('Error creating AudioContext: ' + e);
+        return;
+      }
+    }
+    
+    // Reset state for new connection
+    hasPlayedTone = false;
+    isPlayingTone = false;
+    audioBufferQueue = [];
+    pcmQueue = [];
+    
+    try {
+      await audioCtx.resume();
+      log('AudioContext resumed');
+      
+      await setupAudioWorklet();
+      
+      statusSpan.textContent = 'Connecting...';
+
+      // REPLACE WITH YOUR PI'S ACTUAL IP
+      const piIP = '192.168.1.206';
+      ws = new WebSocket(`ws://${piIP}:8765`);
+      ws.binaryType = 'arraybuffer';
+
+      ws.onopen = () => {
+        log('WebSocket connected');
+        statusSpan.textContent = 'Connected';
+      };
+
+      ws.onerror = (err) => {
+        log('WebSocket error: ' + err.message);
+        statusSpan.textContent = 'Error';
+      };
+
+      ws.onclose = () => {
+        log('WebSocket closed');
+        statusSpan.textContent = 'Disconnected';
+        if (audioWorkletNode) {
+          audioWorkletNode.disconnect();
+        }
+        if (scriptNode) {
+          scriptNode.disconnect();
+        }
+      };
+
+      ws.onmessage = async (event) => {
+        const data = event.data;
+        
+        // Handle audio stream start marker
+        if (data.byteLength === 4) {
+          const header = new Uint32Array(data);
+          if (header[0] === 0xFFFFFFFF) {
+            log('Received audio stream start marker');
+            return;
+          }
+        }
+
+        // Handle connection tone (only once per connection)
+        if (!hasPlayedTone) {
+          hasPlayedTone = true;
+          isPlayingTone = true;
+          log('Received connection tone');
+          try {
+            await playWavBuffer(data);
+          } catch (e) {
+            log('Error playing tone: ' + e);
+          }
+          log('Connection tone ended');
+          isPlayingTone = false;
+          
+          // Process any buffered audio chunks
+          audioBufferQueue.forEach(chunk => {
+            processAudioChunk(chunk);
+          });
+          audioBufferQueue = [];
+          return;
+        }
+
+        // Handle normal audio chunks
+        if (isPlayingTone) {
+          audioBufferQueue.push(data);
+        } else {
+          processAudioChunk(data);
+        }
+      };
+    } catch (e) {
+      log('Connection error: ' + e);
+      statusSpan.textContent = 'Error';
+    }
+  };
+</script>
+
+</body>
+</html>

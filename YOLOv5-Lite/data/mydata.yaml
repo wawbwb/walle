@@ -1,0 +1,6 @@
+train: C:\Users\32410\Desktop\YOLOv5-Lite-master\cats_dogs_dataset\images\train
+val: C:\Users\32410\Desktop\YOLOv5-Lite-master\cats_dogs_dataset\images\val
+nc: 2
+names:
+  0: cat
+  1: dog
