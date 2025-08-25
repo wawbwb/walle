@@ -246,6 +246,88 @@
 										</div>
 									</div>
 								</div>
+								
+								<!-- 轨迹控制功能 -->
+								<hr/>
+								<div class="row">
+									<div class="col-12">
+										<h5><i class="fas fa-route"></i> 轨迹控制</h5>
+									</div>
+								</div>
+								<div class="row">
+									<!-- 舵机控制 -->
+									<div class="col-lg-6">
+										<div class="card mb-3">
+											<div class="card-header">
+												<h6><i class="fas fa-cog"></i> 舵机控制</h6>
+											</div>
+											<div class="card-body">
+												<div class="form-group mb-2">
+													<label for="panSlider" class="form-label">
+														水平舵机 (Pan): <span id="panValue" class="badge bg-primary">90</span>°
+													</label>
+													<input type="range" class="form-range" id="panSlider" min="0" max="180" value="90">
+												</div>
+												<div class="form-group mb-2">
+													<label for="tiltSlider" class="form-label">
+														垂直舵机 (Tilt): <span id="tiltValue" class="badge bg-primary">90</span>°
+													</label>
+													<input type="range" class="form-range" id="tiltSlider" min="0" max="180" value="90">
+												</div>
+												<div class="btn-group" role="group">
+													<button type="button" class="btn btn-primary btn-sm" onclick="sendServoCommand()">
+														<i class="fas fa-paper-plane"></i> 发送命令
+													</button>
+													<button type="button" class="btn btn-secondary btn-sm" onclick="resetServos()">
+														<i class="fas fa-home"></i> 舵机回中
+													</button>
+												</div>
+											</div>
+										</div>
+									</div>
+									
+									<!-- 轨迹绘制 -->
+									<div class="col-lg-6">
+										<div class="card mb-3">
+											<div class="card-header">
+												<h6><i class="fas fa-draw-polygon"></i> 轨迹绘制</h6>
+											</div>
+											<div class="card-body">
+												<div class="btn-group mb-2" role="group">
+													<button type="button" class="btn btn-outline-primary btn-sm" onclick="enableTrajectoryDrawing()">
+														<i class="fas fa-pencil-alt"></i> 启用绘制
+													</button>
+													<button type="button" class="btn btn-outline-danger btn-sm" onclick="clearTrajectory()">
+														<i class="fas fa-trash"></i> 清除轨迹
+													</button>
+													<button type="button" class="btn btn-outline-success btn-sm" onclick="executeTrajectory()">
+														<i class="fas fa-play"></i> 执行轨迹
+													</button>
+													<button type="button" class="btn btn-outline-warning btn-sm" onclick="stopTrajectoryExecution()">
+														<i class="fas fa-stop"></i> 停止执行
+													</button>
+												</div>
+												
+												<div class="canvas-container mb-2 d-flex justify-content-center">
+													<canvas id="trajectoryCanvas" width="280" height="200" 
+															style="border: 2px solid #dee2e6; cursor: crosshair; border-radius: 5px; background-color: #f8f9fa; display: block;">
+														你的浏览器不支持Canvas
+													</canvas>
+												</div>
+												
+												<div id="trajectoryStatus" class="mt-2 p-2 rounded" 
+													 style="background: #e9ecef; min-height: 30px; font-size: 0.8em;">
+													<i class="fas fa-info-circle text-info"></i> 准备就绪，点击"启用绘制"开始绘制轨迹
+												</div>
+												
+												<small class="text-muted mt-1 d-block" style="font-size: 0.75em;">
+													<i class="fas fa-lightbulb"></i> 
+													在画布上拖动鼠标绘制轨迹，坐标自动转换为舵机角度
+												</small>
+											</div>
+										</div>
+									</div>
+								</div>
 							</div>
 						</div>
 
@@ -429,6 +511,7 @@
 								</div>
 							</div>
 						</div>
+
 					</div>
 				</div>
 			</div>
@@ -463,6 +546,7 @@
     <script src="{{ url_for('static', filename='js/automation_blocks.js') }}"></script>
     <script src="{{ url_for('static', filename='js/automation.js') }}"></script>
     <script src="{{ url_for('static', filename='js/main.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/trajectory.js') }}"></script>
 
     <!-- load file element from the code tab -->
 	<input type="file" class="custom-file-input" id="customFile" hidden>

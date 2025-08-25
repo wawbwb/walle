@@ -24,6 +24,7 @@ import tempfile
 from picamera2_stream import PiCameraStreamer
 import logging
 from waitress import serve
+from trajectory_controller import TrajectoryController, convert_canvas_to_servo_coords
 
 
 app = Flask(__name__)
@@ -239,6 +240,7 @@ class ArduinoDevice:
 
 
 arduino: ArduinoDevice = ArduinoDevice()
+trajectory_controller: TrajectoryController = TrajectoryController(arduino)
 
 
 ###############################################################
@@ -617,16 +619,99 @@ def animate():
 def servoControl():
     """
     Send a Servo Control command to the Arduino
+    支持单个舵机控制和轨迹控制
     :return: JSON response with success or error status
     """
     if not session.get('active'):
         return redirect(url_for('login'))
 
-    global arduino
+    global arduino, trajectory_controller
+    
+    # 获取请求数据
     servo = request.form.get('servo')
     value = request.form.get('value')
-
-    if servo is not None and value is not None:
+    action = request.form.get('action')  # 新增：操作类型
+    
+    # 处理轨迹相关操作
+    if action is not None:
+        
+        # 执行轨迹
+        if action == "execute_trajectory":
+            try:
+                # 获取JSON数据 (前端通过fetch发送)
+                if request.is_json:
+                    data = request.get_json()
+                    trajectory = data.get('trajectory', [])
+                else:
+                    # 兼容form数据
+                    trajectory_data = request.form.get('trajectory')
+                    import json
+                    trajectory = json.loads(trajectory_data) if trajectory_data else []
+                
+                if not trajectory:
+                    return jsonify({'status': 'Error', 'msg': '轨迹数据为空'})
+                
+                # 解析轨迹数据
+                servo_commands = trajectory_controller.parse_trajectory_data(trajectory)
+                
+                if not servo_commands:
+                    return jsonify({'status': 'Error', 'msg': '轨迹数据解析失败'})
+                
+                # 开始执行轨迹
+                if trajectory_controller.start_trajectory_execution(servo_commands):
+                    logger.info(f"轨迹执行已启动: {len(servo_commands)}个控制点")
+                    return jsonify({
+                        'status': 'OK', 
+                        'msg': f'开始执行轨迹，共{len(servo_commands)}个控制点'
+                    })
+                else:
+                    return jsonify({'status': 'Error', 'msg': '轨迹正在执行中，请稍后再试'})
+            
+            except Exception as e:
+                logger.error(f"轨迹执行失败: {e}")
+                return jsonify({'status': 'Error', 'msg': f'执行失败: {str(e)}'})
+        
+        # 停止轨迹执行
+        elif action == "stop_trajectory":
+            if trajectory_controller.stop_execution():
+                return jsonify({'status': 'OK', 'msg': '轨迹执行已停止'})
+            else:
+                return jsonify({'status': 'Error', 'msg': '停止轨迹失败'})
+        
+        # 舵机回中
+        elif action == "reset_servos":
+            if trajectory_controller.reset_servos():
+                return jsonify({'status': 'OK', 'msg': '舵机已回中 (90°, 90°)'})
+            else:
+                return jsonify({'status': 'Error', 'msg': '舵机回中失败'})
+        
+        # 获取轨迹执行状态
+        elif action == "get_status":
+            status = trajectory_controller.get_status()
+            return jsonify({'status': 'OK', 'data': status})
+        
+        # 单个舵机命令 (Pan/Tilt)
+        elif action == "single_servo":
+            pan = request.form.get('pan')
+            tilt = request.form.get('tilt')
+            
+            if pan is not None and tilt is not None:
+                try:
+                    pan_val = int(pan)
+                    tilt_val = int(tilt)
+                    
+                    if trajectory_controller.send_servo_command(pan_val, tilt_val):
+                        return jsonify({'status': 'OK', 'msg': f'舵机命令已发送: Pan={pan_val}°, Tilt={tilt_val}°'})
+                    else:
+                        return jsonify({'status': 'Error', 'msg': '舵机命令发送失败'})
+                        
+                except ValueError:
+                    return jsonify({'status': 'Error', 'msg': '舵机角度参数无效'})
+            else:
+                return jsonify({'status': 'Error', 'msg': '缺少舵机角度参数'})
+    
+    # 兼容原有的单个舵机控制逻辑
+    elif servo is not None and value is not None:
         logger.debug(f"servo: {servo}")
         logger.debug(f"value: {value}")
 
@@ -635,8 +720,43 @@ def servoControl():
             return jsonify({'status': 'OK'})
         else:
             return jsonify({'status': 'Error', 'msg': 'Arduino not connected'})
+    
     else:
         return jsonify({'status': 'Error', 'msg': 'Unable to read POST data'})
+
+
+# 添加新的轨迹控制专用路由 (可选，与servoControl互补)
+@app.route('/execute_trajectory', methods=['POST'])
+def execute_trajectory_route():
+    """轨迹执行专用路由"""
+    if not session.get('active'):
+        return redirect(url_for('login'))
+    
+    # 转发到servoControl处理
+    request.form = request.form.copy()
+    request.form['action'] = 'execute_trajectory'
+    return servoControl()
+
+@app.route('/stop_trajectory', methods=['POST'])
+def stop_trajectory_route():
+    """停止轨迹专用路由"""
+    if not session.get('active'):
+        return redirect(url_for('login'))
+    
+    # 转发到servoControl处理
+    request.form = request.form.copy()
+    request.form['action'] = 'stop_trajectory'
+    return servoControl()
+
+@app.route('/trajectory_status')
+def trajectory_status_route():
+    """轨迹状态查询路由"""
+    if not session.get('active'):
+        return redirect(url_for('login'))
+    
+    global trajectory_controller
+    status = trajectory_controller.get_status()
+    return jsonify({'status': 'OK', 'data': status})
 
 
 # =============================================================
