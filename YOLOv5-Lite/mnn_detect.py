@@ -149,6 +149,6 @@ def process_video(weight_path, video_path, save_path='output.mp4'):
 
 if __name__ == '__main__':
     weight_path = "best_sim.mnn"  
-    video_path = "cat_video.mp4" 
-    # video_path = 0
+    #video_path = "cat_video.mp4" 
+    video_path = 0
     process_video(weight_path, video_path)

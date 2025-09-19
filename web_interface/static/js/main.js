@@ -61,16 +61,26 @@ function sendSettings(type, value) {
 				
 				// If setting related to the camera stream, show/hide the video stream
 				if(typeof data.streamer !== "undefined"){
-						if(data.streamer == "Active"){
+						if(data.streamer == "Active" || data.streamer.includes("Active")){
 							$('#conn-streamer').html('End Stream');
 							$('#conn-streamer').removeClass('btn-outline-info');
 							$('#conn-streamer').addClass('btn-outline-danger');
 							$("#stream").attr("src","http:/" + "/" + window.location.hostname + ":8080/stream.mjpg");
+							
+							// Update new camera control button
+							if(typeof window.updateCameraButtonState === 'function') {
+								window.updateCameraButtonState(true);
+							}
 						} else if(data.streamer == "Offline"){
 							$('#conn-streamer').html('Reactivate');
 							$('#conn-streamer').addClass('btn-outline-info');
 							$('#conn-streamer').removeClass('btn-outline-danger');
 							$("#stream").attr("src","/static/streamimage.jpg");
+							
+							// Update new camera control button
+							if(typeof window.updateCameraButtonState === 'function') {
+								window.updateCameraButtonState(false);
+							}
 						}
 				}
 				return 1;
@@ -1015,3 +1025,87 @@ $(document).ready(function () {
 	});
 });
 
+
+/*
+ * Object Detection Control Functions
+ */
+function toggleDetection() {
+    $.ajax({
+        type: "POST",
+        url: "/detection_control",
+        data: { action: "toggle" },
+        success: function(data) {
+            if (data.status === 'OK') {
+                const statusSpan = document.getElementById('detectionStatus');
+                const toggleBtn = document.getElementById('detection-toggle');
+                
+                if (data.detection_active) {
+                    statusSpan.textContent = 'Disable Detection';
+                    toggleBtn.className = 'btn btn-outline-danger';
+                    showAlert(0, 'Success!', 'Object detection enabled', 1);
+                } else {
+                    statusSpan.textContent = 'Enable Detection';
+                    toggleBtn.className = 'btn btn-outline-success';
+                    showAlert(0, 'Success!', 'Object detection disabled', 1);
+                }
+            } else {
+                showAlert(1, 'Error!', data.msg || 'Failed to toggle detection', 1);
+            }
+        },
+        error: function() {
+            showAlert(1, 'Connection Error!', 'Unable to communicate with server', 1);
+        }
+    });
+}
+
+function getDetectionStatus() {
+    $.ajax({
+        type: "POST",
+        url: "/detection_control",
+        data: { action: "status" },
+        success: function(data) {
+            if (data.status === 'OK') {
+                const status = data.data;
+                let message = `MNN Available: ${status.mnn_available}\n`;
+                message += `Tracker Loaded: ${status.tracker_loaded}\n`;
+                message += `Stream Active: ${status.stream_active}\n`;
+                message += `Detection Active: ${status.detection_active}\n`;
+                message += `Target Classes: ${status.class_names.join(', ')}`;
+                
+                showAlert(0, 'Detection Status', message, 1);
+            } else {
+                showAlert(1, 'Error!', data.msg || 'Failed to get status', 1);
+            }
+        },
+        error: function() {
+            showAlert(1, 'Connection Error!', 'Unable to communicate with server', 1);
+        }
+    });
+}
+
+// Initialize detection status on page load
+$(document).ready(function() {
+    // Get initial detection status
+    $.ajax({
+        type: "POST",
+        url: "/detection_control",
+        data: { action: "status" },
+        success: function(data) {
+            if (data.status === 'OK' && data.data) {
+                const statusSpan = document.getElementById('detectionStatus');
+                const toggleBtn = document.getElementById('detection-toggle');
+                
+                if (data.data.detection_active) {
+                    statusSpan.textContent = 'Disable Detection';
+                    toggleBtn.className = 'btn btn-outline-danger';
+                } else {
+                    statusSpan.textContent = 'Enable Detection';
+                    toggleBtn.className = 'btn btn-outline-success';
+                }
+            }
+        },
+        error: function() {
+            console.log('Failed to get initial detection status');
+        }
+    });
+});

@@ -95,6 +95,9 @@ class TrajectoryController {
         
         const totalPoints = this.trajectory.reduce((sum, path) => sum + path.length, 0);
         this.showStatus(`轨迹段已添加，当前共${this.trajectory.length}段，${totalPoints}个点`, 'success');
+        
+        // 更新命令预览
+        this.updateCommandPreview();
     }
     
     clearCanvas() {
@@ -103,6 +106,50 @@ class TrajectoryController {
         this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
         this.trajectory = [];
         this.showStatus('轨迹已清除', 'info');
+        
+        // 清除命令预览
+        this.updateCommandPreview();
+        
+        // 额外清除预览框中的内容
+        const commandPreview = document.getElementById('trajectoryCommandPreview');
+        if (commandPreview) {
+            commandPreview.value = '尚未绘制轨迹，请在右侧画布上绘制轨迹路径...';
+        }
+    }
+    
+    // 新增：更新命令预览
+    updateCommandPreview() {
+        if (this.trajectory.length === 0) {
+            // 如果全局函数存在，调用它
+            if (typeof window.updateTrajectoryPreview === 'function') {
+                window.updateTrajectoryPreview([]);
+            }
+            return;
+        }
+        
+        // 转换轨迹为舵机命令
+        const servoCommands = [];
+        this.trajectory.forEach((path, pathIndex) => {
+            path.forEach((point, pointIndex) => {
+                const pan = Math.round((point.x / this.canvas.width) * 180);
+                const tilt = Math.round((1 - point.y / this.canvas.height) * 180);
+                
+                // 限制角度范围
+                const clampedPan = Math.max(0, Math.min(180, pan));
+                const clampedTilt = Math.max(0, Math.min(180, tilt));
+                
+                servoCommands.push({
+                    pan: clampedPan,
+                    tilt: clampedTilt,
+                    delay: 150 // 默认延时150ms
+                });
+            });
+        });
+        
+        // 如果全局函数存在，调用它更新预览
+        if (typeof window.updateTrajectoryPreview === 'function') {
+            window.updateTrajectoryPreview(servoCommands);
+        }
     }
     
     redrawTrajectory() {
@@ -297,7 +344,18 @@ function enableTrajectoryDrawing() {
 }
 
 function clearTrajectory() {
-    if (trajectoryController) trajectoryController.clearCanvas();
+    if (trajectoryController) {
+        trajectoryController.clearCanvas();
+        // 确保命令预览也被清除
+        if (typeof window.updateTrajectoryPreview === 'function') {
+            window.updateTrajectoryPreview([]);
+        }
+        // 直接清除预览框
+        const commandPreview = document.getElementById('trajectoryCommandPreview');
+        if (commandPreview) {
+            commandPreview.value = '尚未绘制轨迹，请在右侧画布上绘制轨迹路径...';
+        }
+    }
 }
 
 function executeTrajectory() {

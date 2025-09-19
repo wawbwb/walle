@@ -21,10 +21,25 @@ import serial.tools.list_ports
 import subprocess
 import time
 import tempfile
-from picamera2_stream import PiCameraStreamer
+import cv2
 import logging
 from waitress import serve
 from trajectory_controller import TrajectoryController, convert_canvas_to_servo_coords
+
+# Try to import camera modules
+try:
+    from picamera2_stream import PiCameraStreamer
+    PICAMERA_AVAILABLE = True
+except ImportError:
+    PICAMERA_AVAILABLE = False
+    print("Warning: PiCamera2 not available")
+
+try:
+    from usb_camera_stream import USBCameraStreamer
+    USB_CAMERA_AVAILABLE = True
+except ImportError:
+    USB_CAMERA_AVAILABLE = False
+    print("Warning: USB Camera support not available")
 
 
 app = Flask(__name__)
@@ -35,10 +50,82 @@ if os.path.isfile("local_config.py"):
 else:
     app.config.from_pyfile("config.py")
 
+# Function to detect available cameras
+def detect_camera_type():
+    """Detect available camera type and return appropriate camera instance."""
+    # First check for USB cameras
+    usb_cameras = []
+    for i in range(4):  # Check first 4 camera indices
+        try:
+            cap = cv2.VideoCapture(i)
+            if cap.isOpened():
+                ret, frame = cap.read()
+                if ret:
+                    usb_cameras.append(i)
+                cap.release()
+        except Exception as e:
+            print(f"Error checking camera {i}: {e}")
+    
+    # Prioritize USB camera if available
+    if usb_cameras and USB_CAMERA_AVAILABLE:
+        print(f"Found USB camera(s) at index: {usb_cameras}")
+        return "usb", usb_cameras[0]
+    
+    # Fallback to PiCamera if available
+    if PICAMERA_AVAILABLE:
+        try:
+            # Try to initialize PiCamera to check if it's available
+            from picamera2 import Picamera2
+            picam2 = Picamera2()
+            camera_config = picam2.create_preview_configuration()
+            picam2.configure(camera_config)
+            picam2.close()
+            print("PiCamera2 detected and available")
+            return "picamera", None
+        except Exception as e:
+            print(f"PiCamera2 not available: {e}")
+    
+    return None, None
+
 # Set up global variables
 volume: int = 8
 startup: bool = False
-camera: PiCameraStreamer = PiCameraStreamer()
+
+# Camera will be initialized on first use to avoid slow startup
+camera = None
+camera_type = None
+camera_index = None
+
+def initialize_camera():
+    """Initialize camera when first needed"""
+    global camera, camera_type, camera_index
+    
+    if camera is not None:
+        return camera  # Already initialized
+    
+    # Detect and initialize camera
+    camera_type, camera_index = detect_camera_type()
+    
+    if camera_type == "usb" and USB_CAMERA_AVAILABLE:
+        camera = USBCameraStreamer(
+            camera_index=camera_index,
+            model_path=app.config.get('DETECTION_MODEL', 'best_sim.mnn'),
+            conf_thresh=app.config.get('DETECTION_CONF_THRESH', 0.3),
+            iou_thresh=app.config.get('DETECTION_IOU_THRESH', 0.45)
+        )
+        print(f"Initialized USB camera at index {camera_index}")
+    elif camera_type == "picamera" and PICAMERA_AVAILABLE:
+        camera = PiCameraStreamer(
+            model_path=app.config.get('DETECTION_MODEL', 'best_sim.mnn'),
+            conf_thresh=app.config.get('DETECTION_CONF_THRESH', 0.3),
+            iou_thresh=app.config.get('DETECTION_IOU_THRESH', 0.45)
+        )
+        print("Initialized PiCamera2")
+    else:
+        print("No camera available!")
+        camera = None
+    
+    return camera
 
 # Set up logging
 logger = logging.getLogger()
@@ -327,11 +414,16 @@ def index():
                     logging.warning("Auto-start Failed: Arduino communication")
 
             # If user has selected for the camera stream to be active by default, turn it on now
-            if app.config['AUTOSTART_CAM'] and not camera.is_stream_active():
-                if camera.start_stream():
+            if app.config['AUTOSTART_CAM'] and camera and not camera.is_stream_active():
+                # Check if auto detection should be enabled
+                auto_detection = app.config.get('AUTOSTART_DETECTION', False)
+                response, error = camera.start_stream(enable_detection=auto_detection)
+                if response:
                     logging.info("Auto-start Complete: Camera stream")
+                    if auto_detection and camera.is_detection_active():
+                        logging.info("Auto-start Complete: Object detection")
                 else:
-                    logging.warning("Auto-start Failed: Camera stream")
+                    logging.warning(f"Auto-start Failed: Camera stream - {error}")
 
         except Exception as ex:
             errors.append(repr(ex))
@@ -342,7 +434,7 @@ def index():
                            ports=usb_ports,
                            portSelect=selectedPort,
                            connected=arduino.is_connected(),
-                           cameraActive=camera.is_stream_active(),
+                           cameraActive=camera.is_stream_active() if camera else False,
                            errorMessages=errors)
 
 
@@ -455,11 +547,23 @@ def settings():
             global camera
             result: int = 0
 
+            # Initialize camera if not already done
+            camera = initialize_camera()
+            
+            # Check if camera is available
+            if camera is None:
+                return jsonify({'status': 'Error', 'msg': 'No camera available. Please check camera connection.'})
+
             if not camera.is_stream_active():
-                response, error = camera.start_stream()
+                # Check if detection should be enabled
+                enable_detection = request.args.get('detection', 'false').lower() == 'true'
+                response, error = camera.start_stream(enable_detection=enable_detection)
                 if response:
                     time.sleep(1) # Give time for the stream to start fully
-                    return jsonify({'status': 'OK', 'streamer': 'Active'})
+                    status_msg = 'Active'
+                    if enable_detection and camera.is_detection_active():
+                        status_msg += ' (with detection)'
+                    return jsonify({'status': 'OK', 'streamer': status_msg})
                 else:
                     return jsonify({'status': 'Error', 'msg': f'Unable to start stream: {error}'})
 
@@ -757,6 +861,95 @@ def trajectory_status_route():
     global trajectory_controller
     status = trajectory_controller.get_status()
     return jsonify({'status': 'OK', 'data': status})
+
+
+# =============================================================
+@app.route('/detection_control', methods=['POST'])
+def detection_control():
+    """
+    Object detection control interface
+    :return: JSON response
+    """
+    if not session.get('active'):
+        return redirect(url_for('login'))
+    
+    global camera
+    
+    # Initialize camera if not already done
+    camera = initialize_camera()
+    
+    # Check if camera is available
+    if camera is None:
+        return jsonify({'status': 'Error', 'msg': 'No camera available for detection'})
+    
+    try:
+        # Check for 'enable' parameter directly (from JavaScript)
+        enable_param = request.form.get('enable')
+        if enable_param is not None:
+            enable = enable_param.lower() == 'true'
+            
+            if hasattr(camera, 'toggle_detection'):
+                status = camera.toggle_detection(enable)
+                return jsonify({
+                    'status': 'OK',
+                    'detection_active': status,
+                    'msg': f'Object detection {"enabled" if status else "disabled"}'
+                })
+            else:
+                # For USB camera, we need to restart stream with detection
+                if camera.is_stream_active():
+                    camera.stop_stream()
+                    # Restart with or without detection
+                    success, error = camera.start_stream(enable_detection=enable)
+                    if success:
+                        return jsonify({
+                            'status': 'OK',
+                            'detection_active': enable,
+                            'msg': f'Camera restarted with detection {"enabled" if enable else "disabled"}'
+                        })
+                    else:
+                        return jsonify({'status': 'Error', 'msg': f'Failed to restart camera: {error}'})
+                else:
+                    return jsonify({'status': 'Error', 'msg': 'Camera is not active'})
+        
+        # Legacy support for action parameter
+        action = request.form.get('action')
+        if action == 'toggle':
+            # Toggle detection state
+            enable = request.form.get('enable')
+            if enable is not None:
+                enable = enable.lower() == 'true'
+            
+            if hasattr(camera, 'toggle_detection'):
+                status = camera.toggle_detection(enable)
+                return jsonify({
+                    'status': 'OK',
+                    'detection_active': status,
+                    'msg': f'Object detection {"enabled" if status else "disabled"}'
+                })
+        
+        elif action == 'status':
+            # Get detection status
+            status = camera.get_detection_status()
+            return jsonify({
+                'status': 'OK',
+                'data': status
+            })
+        
+        elif action == 'set_motion_callback':
+            # This could be used to set up motion event handling
+            # For now, we'll just acknowledge the request
+            return jsonify({
+                'status': 'OK',
+                'msg': 'Motion callback setup acknowledged'
+            })
+        
+        else:
+            return jsonify({'status': 'Error', 'msg': 'Invalid action'})
+            
+    except Exception as ex:
+        logger.error(f'Detection control error: {repr(ex)}')
+        return jsonify({'status': 'Error', 'msg': f'Operation failed: {str(ex)}'})
 
 
 # =============================================================

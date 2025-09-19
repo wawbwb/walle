@@ -14,7 +14,11 @@ APP_DEBUG = False                                       # Enable / Disable Pytho
 LOGIN_PASSWORD = "walle"                                # Password for web-interface
 ARDUINO_PORT = "/dev/ttyACM0"                           # Default port which will be selected
 AUTOSTART_ARDUINO = True                                # False = no auto connect, True = automatically try to connect to default port
-AUTOSTART_CAM = True                                    # False = no auto start, True = automatically start up the camera
+AUTOSTART_CAM = False                                   # False = no auto start, True = automatically start up the camera
+AUTOSTART_DETECTION = False                             # False = no detection on startup, True = automatically enable detection
+DETECTION_MODEL = "best_sim.mnn"                        # MNN model file for object detection
+DETECTION_CONF_THRESH = 0.3                             # Confidence threshold for detections
+DETECTION_IOU_THRESH = 0.45                             # IoU threshold for NMS
 SOUND_FOLDER = os.path.join(BASEDIR, "static/sounds/")  # Location of the folder containing all audio files
 ESPEAK_CMD = ['espeak-ng', '-v', 'en', '-b', '1']       # ESpeak Command and Language
 RB_CMD = ['rubberband', '-t', '1.1', '-p', '2', '-c', '6', '-f', '1.8', '-q']  # Rubberband for pitch shifting TTS

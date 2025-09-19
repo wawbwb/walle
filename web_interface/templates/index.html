@@ -15,6 +15,79 @@
 	<!-- FontAwesome Icons -->
 	<link rel="stylesheet" href="{{ url_for('static', filename='css/font-awesome.min.css') }}">
 	
+	<!-- 自定义样式 -->
+	<style>
+		/* 确保舵机控制和轨迹绘制卡片高度一致 */
+		.equal-height-cards .card {
+			height: 100%;
+		}
+		
+		/* 轨迹命令预览框样式优化 */
+		.trajectory-preview {
+			font-family: 'Courier New', monospace !important;
+			font-size: 0.9em !important;
+			color: #000000 !important;
+			background-color: #ffffff !important;
+			border: 2px solid #dee2e6 !important;
+			line-height: 1.2 !important;
+			padding: 12px !important;
+			resize: vertical !important;
+			min-height: 140px !important;
+			box-shadow: inset 0 1px 3px rgba(0,0,0,0.1);
+			white-space: nowrap !important;
+			overflow-x: auto !important;
+			overflow-y: auto !important;
+		}
+		
+		.trajectory-preview:focus {
+			border-color: #007bff !important;
+			box-shadow: inset 0 1px 3px rgba(0,0,0,0.1), 0 0 0 0.2rem rgba(0,123,255,0.25) !important;
+		}
+		
+		/* 确保滑块对齐 */
+		.form-range {
+			margin-top: 0.25rem;
+		}
+		
+		/* 水平和垂直舵机标签和滑块对齐 */
+		.row.align-items-center {
+			margin-bottom: 0;
+		}
+		
+		/* 确保两个舵机控制行的标签列宽度一致 */
+		.row.align-items-center .col-6:first-child {
+			text-align: left;
+			padding-right: 4px;
+			font-size: 0.9em;
+		}
+		
+		.row.align-items-center .col-6:last-child {
+			padding-left: 4px;
+		}
+		
+		/* 舵机标签flex布局优化 */
+		.row.align-items-center .col-6 .form-label {
+			font-size: 0.9em;
+			white-space: nowrap;
+		}
+		
+		/* 确保badge与文字对齐 */
+		.ms-1 {
+			margin-left: 0.25rem !important;
+		}
+		
+		/* Canvas容器优化 */
+		.canvas-container {
+			min-height: 210px;
+			align-items: center;
+		}
+		
+		/* 确保预览框文本颜色 */
+		#trajectoryCommandPreview::placeholder {
+			color: #6c757d !important;
+		}
+	</style>
+	
     <title>WALL-E Controller</title>
 </head>
 <body>
@@ -119,6 +192,16 @@
 								<div id="batt-area" class="info-area bg-success text-white d-none" title="Battery Level" data-toggle="tooltip" data-placement="top">
 									<i id="batt-icon" class="fa fa-battery-full"></i><div id="batt-text" class="indicator-text">100%</div>
 								</div>
+							</div>
+							
+							<!-- Camera Control Buttons -->
+							<div class="camera-controls mt-3 text-center">
+								<button id="camera-toggle" type="button" class="btn btn-outline-primary btn-sm" onclick="toggleCamera()" style="width: 120px;">
+									<i class="fa fa-video-camera"></i> 启动摄像头
+								</button>
+								<button id="detection-toggle" type="button" class="btn btn-outline-warning btn-sm" onclick="toggleDetection()" style="display:none; width: 120px;">
+									<i class="fa fa-search"></i> 目标检测
+								</button>
 							</div>
 						</div>
 						
@@ -254,7 +337,7 @@
 										<h5><i class="fas fa-route"></i> 轨迹控制</h5>
 									</div>
 								</div>
-								<div class="row">
+								<div class="row equal-height-cards">
 									<!-- 舵机控制 -->
 									<div class="col-lg-6">
 										<div class="card mb-3">
@@ -262,24 +345,55 @@
 												<h6><i class="fas fa-cog"></i> 舵机控制</h6>
 											</div>
 											<div class="card-body">
+												<!-- 水平舵机控制 - 优化布局确保90°与滑块在同一行 -->
 												<div class="form-group mb-2">
-													<label for="panSlider" class="form-label">
-														水平舵机 (Pan): <span id="panValue" class="badge bg-primary">90</span>°
-													</label>
-													<input type="range" class="form-range" id="panSlider" min="0" max="180" value="90">
+													<div class="row align-items-center">
+														<div class="col-6">
+															<label for="panSlider" class="form-label mb-0 d-flex align-items-center">
+																水平舵机 (Pan): <span id="panValue" class="badge bg-primary ms-1">90</span>°
+															</label>
+														</div>
+														<div class="col-6">
+															<input type="range" class="form-range" id="panSlider" min="0" max="180" value="90">
+														</div>
+													</div>
 												</div>
+												
+												<!-- 垂直舵机控制 - 优化布局确保90°与滑块在同一行 -->
 												<div class="form-group mb-2">
-													<label for="tiltSlider" class="form-label">
-														垂直舵机 (Tilt): <span id="tiltValue" class="badge bg-primary">90</span>°
-													</label>
-													<input type="range" class="form-range" id="tiltSlider" min="0" max="180" value="90">
+													<div class="row align-items-center">
+														<div class="col-6">
+															<label for="tiltSlider" class="form-label mb-0 d-flex align-items-center">
+																垂直舵机 (Tilt): <span id="tiltValue" class="badge bg-primary ms-1">90</span>°
+															</label>
+														</div>
+														<div class="col-6">
+															<input type="range" class="form-range" id="tiltSlider" min="0" max="180" value="90">
+														</div>
+													</div>
 												</div>
-												<div class="btn-group" role="group">
-													<button type="button" class="btn btn-primary btn-sm" onclick="sendServoCommand()">
-														<i class="fas fa-paper-plane"></i> 发送命令
-													</button>
-													<button type="button" class="btn btn-secondary btn-sm" onclick="resetServos()">
+												
+												<!-- 舵机回中按钮 -->
+												<div class="form-group mb-3">
+													<button type="button" class="btn btn-secondary btn-sm w-100" onclick="resetServos()">
 														<i class="fas fa-home"></i> 舵机回中
+													</button>
+												</div>
+												
+												<!-- 轨迹命令预览框 - 增加到6行，优化单行显示 -->
+												<div class="form-group mb-3">
+													<label for="trajectoryCommandPreview" class="form-label">
+														<i class="fas fa-eye"></i> 轨迹命令预览
+													</label>
+													<textarea class="form-control trajectory-preview" id="trajectoryCommandPreview" rows="6" readonly 
+														placeholder="轨迹绘制解析出的舵机命令将在此显示..." 
+														style="background-color: #ffffff; border: 2px solid #dee2e6; font-family: 'Courier New', monospace; font-size: 0.9em; color: #000000; line-height: 1.2; padding: 12px; resize: vertical; min-height: 140px; white-space: nowrap; overflow-x: auto;"></textarea>
+												</div>
+												
+												<!-- 发送命令按钮 -->
+												<div class="form-group">
+													<button type="button" class="btn btn-primary btn-sm w-100" onclick="sendServoCommand()">
+														<i class="fas fa-paper-plane"></i> 发送舵机命令
 													</button>
 												</div>
 											</div>
@@ -498,6 +612,17 @@
 									</div>
 								</div>
 								<div class="row set-row">
+									<div class="col-xs-12 col-sm-4 set-text">Object Detection</div>
+									<div class="col-xs-12 col-sm-8">
+										<button id="detection-settings-toggle" type="button" class="btn btn-outline-success btn-sm" onclick="toggleDetection()">
+											<i class="fas fa-search"></i> <span id="detectionStatus">Enable Detection</span>
+										</button>
+										<button type="button" class="btn btn-outline-info btn-sm ms-2" onclick="getDetectionStatus()">
+											<i class="fas fa-info-circle"></i> Status
+										</button>
+									</div>
+								</div>
+								<div class="row set-row">
 									<div class="col-xs-12 col-sm-4 set-text">Restart Web-interface</div>
 									<div class="col-xs-12 col-sm-8">
 										<button id="restart" type="button" class="btn btn-outline-danger" onclick="sendSettings('restart',1)">Restart Interface</button>
@@ -547,6 +672,291 @@
     <script src="{{ url_for('static', filename='js/automation.js') }}"></script>
     <script src="{{ url_for('static', filename='js/main.js') }}"></script>
     <script src="{{ url_for('static', filename='js/trajectory.js') }}"></script>
+
+    <!-- 舵机控制 JavaScript -->
+    <script>
+        // 舵机控制相关函数
+        
+        // 更新舵机值显示
+        function updateServoValues() {
+            const panValue = document.getElementById('panSlider').value;
+            const tiltValue = document.getElementById('tiltSlider').value;
+            
+            // 更新显示的值
+            document.getElementById('panValue').textContent = panValue;
+            document.getElementById('tiltValue').textContent = tiltValue;
+        }
+        
+        // 更新轨迹命令预览
+        function updateTrajectoryCommandPreview(commands) {
+            const commandPreview = document.getElementById('trajectoryCommandPreview');
+            if (commands && commands.length > 0) {
+                let previewText = '';
+                commands.forEach((cmd, index) => {
+                    // 每条命令单独一行，不允许换行
+                    previewText += `${String(index + 1).padStart(3, ' ')}. Pan:${String(cmd.pan).padStart(3, ' ')}° Tilt:${String(cmd.tilt).padStart(3, ' ')}° 延时:${cmd.delay || 100}ms\n`;
+                });
+                commandPreview.value = previewText.trim();
+            } else {
+                commandPreview.value = '尚未绘制轨迹，请在右侧画布上绘制轨迹路径...';
+            }
+        }
+        
+        // 发送舵机命令（单次）
+        function sendServoCommand() {
+            const panValue = document.getElementById('panSlider').value;
+            const tiltValue = document.getElementById('tiltSlider').value;
+            
+            console.log(`发送舵机命令: Pan=${panValue}, Tilt=${tiltValue}`);
+            
+            // 发送到后端
+            $.ajax({
+                url: "/servo_control",
+                type: "POST",
+                data: {
+                    "pan": panValue,
+                    "tilt": tiltValue
+                },
+                dataType: "json",
+                success: function(data) {
+                    console.log("舵机命令发送成功");
+                    // 可以在这里添加成功提示
+                },
+                error: function(error) {
+                    console.log("舵机命令发送失败:", error);
+                    // 可以在这里添加错误提示
+                }
+            });
+        }
+        
+        // 舵机回中
+        function resetServos() {
+            document.getElementById('panSlider').value = 90;
+            document.getElementById('tiltSlider').value = 90;
+            updateServoValues();
+            
+            // 将舵机回中命令添加到预览框
+            const commandPreview = document.getElementById('trajectoryCommandPreview');
+            const resetCommand = '舵机回中命令: Pan: 90° Tilt: 90° 延时:500ms';
+            
+            // 如果预览框为空或只有提示文字，直接设置回中命令
+            if (!commandPreview.value || commandPreview.value.includes('尚未绘制轨迹')) {
+                commandPreview.value = resetCommand;
+            } else {
+                // 如果已有命令，在末尾添加回中命令
+                commandPreview.value += '\n' + resetCommand;
+            }
+        }
+        
+        // 执行轨迹命令序列
+        function executeTrajectoryCommands() {
+            const commandPreview = document.getElementById('trajectoryCommandPreview');
+            const commands = parseTrajectoryCommands(commandPreview.value);
+            
+            if (commands.length === 0) {
+                alert('请先绘制轨迹！');
+                return;
+            }
+            
+            console.log('开始执行轨迹命令序列:', commands);
+            
+            // 依次执行命令
+            executeCommandSequence(commands, 0);
+        }
+        
+        // 解析轨迹命令文本
+        function parseTrajectoryCommands(commandText) {
+            const commands = [];
+            const lines = commandText.split('\n');
+            
+            lines.forEach(line => {
+                const panMatch = line.match(/Pan:\s*(\d+)/);
+                const tiltMatch = line.match(/Tilt:\s*(\d+)/);
+                const delayMatch = line.match(/延时:\s*(\d+)/);
+                
+                if (panMatch && tiltMatch) {
+                    commands.push({
+                        pan: parseInt(panMatch[1]),
+                        tilt: parseInt(tiltMatch[1]),
+                        delay: delayMatch ? parseInt(delayMatch[1]) : 100
+                    });
+                }
+            });
+            
+            return commands;
+        }
+        
+        // 执行命令序列
+        function executeCommandSequence(commands, index) {
+            if (index >= commands.length) {
+                console.log('轨迹执行完成');
+                return;
+            }
+            
+            const cmd = commands[index];
+            
+            // 发送当前命令
+            $.ajax({
+                url: "/servo_control",
+                type: "POST",
+                data: {
+                    "pan": cmd.pan,
+                    "tilt": cmd.tilt
+                },
+                dataType: "json",
+                success: function(data) {
+                    console.log(`执行命令 ${index + 1}: Pan=${cmd.pan}, Tilt=${cmd.tilt}`);
+                    
+                    // 延时后执行下一个命令
+                    setTimeout(() => {
+                        executeCommandSequence(commands, index + 1);
+                    }, cmd.delay);
+                },
+                error: function(error) {
+                    console.log(`命令 ${index + 1} 执行失败:`, error);
+                    // 继续执行下一个命令
+                    setTimeout(() => {
+                        executeCommandSequence(commands, index + 1);
+                    }, cmd.delay);
+                }
+            });
+        }
+        
+        // 页面加载完成后初始化
+        document.addEventListener('DOMContentLoaded', function() {
+            // 为滑块添加事件监听器
+            document.getElementById('panSlider').addEventListener('input', updateServoValues);
+            document.getElementById('tiltSlider').addEventListener('input', updateServoValues);
+            
+            // 初始化显示值
+            updateServoValues();
+            
+            // 初始化轨迹命令预览
+            updateTrajectoryCommandPreview([]);
+        });
+        
+        // 全局函数，供轨迹绘制模块调用
+        window.updateTrajectoryPreview = updateTrajectoryCommandPreview;
+        window.executeTrajectoryFromPreview = executeTrajectoryCommands;
+        
+        // 摄像头控制函数
+        let cameraActive = false;
+        let detectionActive = false;
+        
+        function toggleCamera() {
+            const button = document.getElementById('camera-toggle');
+            const detectionButton = document.getElementById('detection-toggle');
+            
+            if (!cameraActive) {
+                // 启动摄像头
+                sendSettings('streamer', 1);
+                button.innerHTML = '<i class="fa fa-stop"></i> 关闭摄像头';
+                button.style.width = '120px'; // 确保固定宽度
+                button.classList.remove('btn-outline-primary');
+                button.classList.add('btn-outline-danger');
+                detectionButton.style.display = 'inline-block';
+                cameraActive = true;
+            } else {
+                // 关闭摄像头
+                sendSettings('streamer', 0);
+                button.innerHTML = '<i class="fa fa-video-camera"></i> 启动摄像头';
+                button.style.width = '120px'; // 确保固定宽度
+                button.classList.remove('btn-outline-danger');
+                button.classList.add('btn-outline-primary');
+                detectionButton.style.display = 'none';
+                cameraActive = false;
+                detectionActive = false;
+                detectionButton.innerHTML = '<i class="fa fa-search"></i> 目标检测';
+                detectionButton.classList.remove('btn-warning');
+                detectionButton.classList.add('btn-outline-warning');
+            }
+        }
+        
+        function toggleDetection() {
+            const button = document.getElementById('detection-toggle');
+            const settingsButton = document.getElementById('detection-settings-toggle');
+            
+            if (!detectionActive) {
+                // 启动目标检测
+                sendDetectionControl(true);
+                
+                // 更新摄像头区域按钮
+                if (button) {
+                    button.innerHTML = '<i class="fa fa-stop"></i> 停止检测';
+                    button.classList.remove('btn-outline-warning');
+                    button.classList.add('btn-warning');
+                }
+                
+                // 更新设置区域按钮
+                if (settingsButton) {
+                    settingsButton.innerHTML = '<i class="fas fa-stop"></i> <span id="detectionStatus">Disable Detection</span>';
+                    settingsButton.classList.remove('btn-outline-success');
+                    settingsButton.classList.add('btn-success');
+                }
+                
+                detectionActive = true;
+            } else {
+                // 停止目标检测
+                sendDetectionControl(false);
+                
+                // 更新摄像头区域按钮
+                if (button) {
+                    button.innerHTML = '<i class="fa fa-search"></i> 目标检测';
+                    button.classList.remove('btn-warning');
+                    button.classList.add('btn-outline-warning');
+                }
+                
+                // 更新设置区域按钮
+                if (settingsButton) {
+                    settingsButton.innerHTML = '<i class="fas fa-search"></i> <span id="detectionStatus">Enable Detection</span>';
+                    settingsButton.classList.remove('btn-success');
+                    settingsButton.classList.add('btn-outline-success');
+                }
+                
+                detectionActive = false;
+            }
+        }
+        
+        function sendDetectionControl(enable) {
+            $.ajax({
+                url: '/detection_control',
+                type: 'POST',
+                data: { 'enable': enable },
+                success: function(response) {
+                    console.log('Detection control response:', response);
+                },
+                error: function(xhr, status, error) {
+                    console.error('Detection control error:', error);
+                }
+            });
+        }
+        
+        // 更新摄像头按钮状态的函数，供main.js调用
+        window.updateCameraButtonState = function(active) {
+            const button = document.getElementById('camera-toggle');
+            const detectionButton = document.getElementById('detection-toggle');
+            
+            cameraActive = active;
+            
+            if (active) {
+                button.innerHTML = '<i class="fa fa-stop"></i> 关闭摄像头';
+                button.style.width = '120px'; // 确保固定宽度
+                button.classList.remove('btn-outline-primary');
+                button.classList.add('btn-outline-danger');
+                detectionButton.style.display = 'inline-block';
+            } else {
+                button.innerHTML = '<i class="fa fa-video-camera"></i> 启动摄像头';
+                button.style.width = '120px'; // 确保固定宽度
+                button.classList.remove('btn-outline-danger');
+                button.classList.add('btn-outline-primary');
+                detectionButton.style.display = 'none';
+                detectionActive = false;
+                detectionButton.innerHTML = '<i class="fa fa-search"></i> 目标检测';
+                detectionButton.classList.remove('btn-warning');
+                detectionButton.classList.add('btn-outline-warning');
+            }
+        };
+    </script>
 
     <!-- load file element from the code tab -->
 	<input type="file" class="custom-file-input" id="customFile" hidden>
